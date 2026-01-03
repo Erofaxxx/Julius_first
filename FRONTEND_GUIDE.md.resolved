@@ -1,0 +1,112 @@
+# Frontend Implementation Guide: Julius-like CSV Agent
+
+This guide explains how to properly render the response from the CSV Analysis Agent API to create a premium, "Julius-like" user experience.
+
+## 1. Response Structure
+
+The API returns a JSON object. The key fields for the UI are:
+
+```json
+{
+  "success": true,
+  "text_output": "Markdown text with explanation...",
+  "preview_data": [ ... ],  // First 7 rows of data
+  "columns_info": [ ... ],  // List of column names
+  "plots": [ "data:image/png;base64,..." ], // List of base64 images
+  "final_code": "Python code used...",
+  "inspection_info": { ... } // Debug info about columns
+}
+```
+
+## 2. Displaying the Data Preview (Table)
+
+**When to show:** Immediately after the file is uploaded or analyzed.
+
+**Data Source:** `response.preview_data` and `response.columns_info`
+
+**UX Requirements:**
+- **Container:** Use a scrollable container (horizontal and vertical).
+- **Style:** Use a clean data grid style (e.g., sticky header, zebra striping).
+- **Limit:** It only contains the first 7 rows, so no pagination needed for *this specific view*. It's a "sneak peek".
+
+**React/HTML Example Logic:**
+```jsx
+const DataPreview = ({ columns, data }) => (
+  <div className="overflow-x-auto border rounded-lg shadow-sm">
+    <table className="min-w-full divide-y divide-gray-200">
+      <thead className="bg-gray-50">
+        <tr>
+          {columns.map(col => (
+            <th key={col} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              {col}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="bg-white divide-y divide-gray-200">
+        {data.map((row, idx) => (
+          <tr key={idx}>
+            {columns.map(col => (
+              <td key={col} className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                {row[col]}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+```
+
+## 3. Displaying the Analysis (The Chat Bubble)
+
+The analysis result should be displayed as a chat message from the AI.
+
+### A. Text Content (`text_output`)
+- Render as **Markdown**.
+- Support tables within markdown (the agent generates summary tables).
+- **Important:** The agent now generates standard markdown tables. Ensure your markdown renderer supports GitHub Flavored Markdown (GFM).
+
+### B. Charts (`plots`)
+- The API returns an array of Base64 encoded PNG strings: `["data:image/png;base64,iVBOR..."]`.
+- **Render:** Loop through this array and display each string as an `<img>` tag.
+- **Styling:** Add a border-radius and shadow to make them look like "cards".
+- **Interaction:** Allow clicking to expand (lightbox) for better view.
+
+```jsx
+{plots.map((plotSrc, index) => (
+  <div key={index} className="my-4 p-2 border rounded-xl bg-white shadow-sm">
+    <img src={plotSrc} alt={`Analysis Chart ${index + 1}`} className="w-full h-auto rounded-lg" />
+  </div>
+))}
+```
+
+### C. The Code (`final_code`)
+- **Initially Hidden:** Don't show the Python code by default. It scares non-technical users.
+- **"Show Logic" Button:** Add a small subtle button like "Show Code" or "View Steps".
+- **Action:** When clicked, expand a section showing the `final_code` with syntax highlighting.
+- **UX:** This builds trust ("I can verify what it did") without clutter.
+
+## 4. Handling Errors
+
+If `success: false` or `error` is present:
+
+1.  **Parsing Errors:** If the error mentions "Parse error" or "Encoding", suggest the user: "Could not read the file. Please ensure it's a valid CSV."
+2.  **Code Errors:** If `error_details` shows a Python traceback, simply say: "I ran into an issue analyzing this specific data. Could you try rephrasing your question?"
+
+## 5. Input Validation (UX)
+
+- **File Upload:** Restrict input to `.csv`.
+- **Feedback:** When a file is dropped, immediately show a "Reading file..." state (you can call `/api/schema` here if you want to show the table *before* the user asks a question).
+
+## Summary of Flow
+
+1.  **User uploads CSV.**
+2.  **Frontend** sends file + query to `/api/analyze`.
+3.  **Loading State:** Show a skeleton loader or "Thinking..." animation.
+4.  **Response Received:**
+    -   Show **Data Preview Table** (if new file).
+    -   Render **Markdown Text**.
+    -   Render **Charts** (if any).
+    -   Show "Show Code" toggle.
